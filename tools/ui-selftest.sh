@@ -24,6 +24,9 @@ if [[ $# -eq 1 ]]; then
     pickpick) # Enter typed after a digit pick must not pick in the next list
       ui_pick A apple banana cherry || true
       if ui_pick B apple banana cherry; then echo "second=$UI_CHOICE:$UI_VALUE"; fi ;;
+    pickconfirm) # y typed right after a digit pick must answer the confirm that follows
+      ui_pick A apple banana cherry || true
+      if ui_confirm "Sure?"; then echo confirm=yes; else echo confirm=no; fi ;;
     wide) # a title wider than the terminal is cut, so the in-place redraw stays aligned
       ui_pick "$(printf 'x%.0s' {1..100})TAILMARK" "$(printf 'y%.0s' {1..100})ITEMMARK" short
       echo "picked=$UI_CHOICE" ;;
@@ -66,6 +69,7 @@ expect confirm 'confirm=yes' y
 expect confirm 'confirm=no' ENTER                   # default No
 expect typeahead 'next=z' y+ENTER x z
 expect pickpick 'second=1:banana' 3+ENTER 2
+expect pickconfirm 'confirm=yes' 3+y
 expect wide 'picked=1' DOWN DOWN DOWN ENTER
 out="$(printf 'ENTER\n' >"${TMPDIR:-/tmp}/k.$$"; python3 "$here/menu-test.py" "${TMPDIR:-/tmp}/k.$$" -- bash "$here/ui-selftest.sh" wide | tr -d '\r' || true)"
 rm -f "${TMPDIR:-/tmp}/k.$$"

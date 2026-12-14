@@ -105,7 +105,14 @@ jobs:
           curl -fsSk --resolve strict.localhost:443:127.0.0.1 https://strict.localhost | grep -q Hostname
           csk remove-site strict
           # Menu: bare csk in a terminal opens it; without a terminal csk prints help, csk menu refuses
-          menu() { printf '%s\n' "$@" >"$RUNNER_TEMP/keys"; (cd / && python3 "$GITHUB_WORKSPACE/tools/menu-test.py" "$RUNNER_TEMP/keys" -- csk) | tr -d '\r'; }
+          menu() { # menu <keys...> → run bare csk in a pty with those keys; show the transcript when it fails
+            printf '%s\n' "$@" >"$RUNNER_TEMP/keys"
+            if (cd / && python3 "$GITHUB_WORKSPACE/tools/menu-test.py" "$RUNNER_TEMP/keys" -- csk) >"$RUNNER_TEMP/menu.out"; then
+              tr -d '\r' <"$RUNNER_TEMP/menu.out"
+            else
+              echo "menu session failed — transcript:" >&2; cat -v "$RUNNER_TEMP/menu.out" | tail -n 60 >&2; return 1
+            fi
+          }
           grep -q '^Usage: csk' <<<"$(cd / && csk </dev/null)"
           if (cd / && csk menu </dev/null); then echo "csk menu ran without a terminal"; exit 1; fi
           out="$(menu DOWN DOWN DOWN ENTER "@go back" ENTER q)"   # Status, then back, then quit
@@ -114,12 +121,12 @@ jobs:
           pos() { local n="$1" i=0 x; shift; for x in "$@"; do i=$((i + 1)); [[ "$x" == "$n" ]] && echo "$i"; done; return 0; }
           # Add a site by picking the whoami container (port 80 from its image), named "menu"
           mapfile -t cs < <(docker ps --format '{{.Names}}' | grep -vx caddy | LC_ALL=C sort)
-          out="$(menu ENTER "$(pos whoami "${cs[@]}")" ENTER CTRL_U menu ENTER y "@go back" ENTER q)"
+          out="$(menu ENTER "@Which app" "$(pos whoami "${cs[@]}")" "@Port of" ENTER "@Subdomain" CTRL_U menu ENTER "@[y/N]" y "@go back" ENTER q)"
           test -f caddy/sites/menu.caddy || { echo "$out"; exit 1; }
           curl -fsSk --resolve menu.localhost:443:127.0.0.1 https://menu.localhost | grep -q Hostname
           # Remove it by picking it from the site list
           mapfile -t ss < <(for f in caddy/sites/*.caddy; do basename "$f" .caddy; done)
-          out="$(menu DOWN ENTER "$(pos menu "${ss[@]}")" y "@go back" ENTER q)"
+          out="$(menu DOWN ENTER "@Remove which" "$(pos menu "${ss[@]}")" "@[y/N]" y "@go back" ENTER q)"
           test ! -f caddy/sites/menu.caddy || { echo "$out"; exit 1; }
           # Esc in the add flow changes nothing
           before="$(ls caddy/sites)"; menu ENTER ESC q >/dev/null; [[ "$(ls caddy/sites)" == "$before" ]]
