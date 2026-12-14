@@ -91,7 +91,14 @@ jobs:
           }
           check
           # Menu: bare csk in a terminal opens it; without a terminal csk prints help, csk menu refuses
-          menu() { printf '%s\n' "$@" >"$RUNNER_TEMP/keys"; (cd / && python3 "$GITHUB_WORKSPACE/tools/menu-test.py" "$RUNNER_TEMP/keys" -- csk) | tr -d '\r'; }
+          menu() { # menu <keys...> → run bare csk in a pty with those keys; show the transcript when it fails
+            printf '%s\n' "$@" >"$RUNNER_TEMP/keys"
+            if (cd / && python3 "$GITHUB_WORKSPACE/tools/menu-test.py" "$RUNNER_TEMP/keys" -- csk) >"$RUNNER_TEMP/menu.out"; then
+              tr -d '\r' <"$RUNNER_TEMP/menu.out"
+            else
+              echo "menu session failed — transcript:" >&2; cat -v "$RUNNER_TEMP/menu.out" | tail -n 60 >&2; return 1
+            fi
+          }
           grep -q '^Usage: csk' <<<"$(cd / && csk </dev/null)"
           if (cd / && csk menu </dev/null); then echo "csk menu ran without a terminal"; exit 1; fi
           out="$(menu DOWN DOWN DOWN ENTER "@go back" ENTER q)"   # Status, then back, then quit
