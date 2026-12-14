@@ -22,6 +22,8 @@ jobs:
         run: for f in scripts/*.sh tools/*.sh; do bash -n "$f"; done
       - name: ShellCheck
         run: shellcheck -x scripts/*.sh tools/*.sh
+      - name: Menu widgets (driven through a pseudo-terminal)
+        run: tools/ui-selftest.sh
       - name: Validate Caddyfile (with the image pinned in docker-compose.yml)
         run: |
           image="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\([^[:space:]#]*\).*/\1/p' docker-compose.yml | head -n1)"

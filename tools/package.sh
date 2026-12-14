@@ -24,7 +24,7 @@ for f in scripts/*.sh; do
   cp "$f" "$stage/scripts/"
 done
 chmod 755 "$stage"/scripts/*.sh
-chmod 644 "$stage/scripts/_lib.sh"
+chmod 644 "$stage"/scripts/_*.sh # sourced helpers, not commands
 
 echo "$version" >"$stage/VERSION"
 # owner/repo so sync.sh knows where to download releases from (set automatically by GitHub Actions)
