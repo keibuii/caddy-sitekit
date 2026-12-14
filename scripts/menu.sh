@@ -51,6 +51,64 @@ act_logs() {
   trap 'ui_restore; echo >&2; exit 130' INT
 }
 
+# running_containers → names of running containers except caddy, sorted
+running_containers() { docker ps --format '{{.Names}}' | grep -vx caddy | LC_ALL=C sort || true; }
+# exposed_ports <container> → its exposed TCP ports, one per line, sorted
+exposed_ports() {
+  docker inspect -f '{{range $p, $_ := .Config.ExposedPorts}}{{$p}} {{end}}' "$1" 2>/dev/null \
+    | tr ' ' '\n' | sed -n 's#/tcp$##p' | sort -n || true
+}
+
+act_add_site() {
+  local c port net="" name host n shared="" cnets caddy_nets cs=() ps=() nets=() args
+  mapfile -t cs < <(running_containers)
+  ui_pick "Which app (container)?" "${cs[@]}" "Type a container name…" || return 0
+  if ((UI_CHOICE == ${#cs[@]})); then ui_input "Container name" || return 0; fi
+  c="$UI_VALUE"
+
+  mapfile -t ps < <(exposed_ports "$c")
+  if ((${#ps[@]} >= 2)); then
+    ui_pick "Which port of $c?" "${ps[@]}" || return 0
+  else
+    ui_input "Port of $c" "${ps[0]:-}" || return 0
+  fi
+  port="$UI_VALUE"
+
+  # Caddy must share a network with the app: offer to join one of the app's networks
+  cnets="$(container_networks "$c")"
+  caddy_nets="$(container_networks caddy)"
+  for n in $cnets; do if [[ " $caddy_nets" == *" $n "* ]]; then shared=1; fi; done
+  if [[ -n "$cnets" && -z "$shared" ]]; then
+    read -ra nets <<<"$cnets"
+    ui_pick "Caddy can't reach $c. Join one of its networks?" "${nets[@]}" "Skip" || return 0
+    if ((UI_CHOICE < ${#nets[@]})); then
+      net="$UI_VALUE"
+      if [[ "$net" == *_default ]] && ! ui_confirm "$net is deleted by the app's 'docker compose down' (then Caddy can't start until it exists again). Join anyway?"; then
+        return 0
+      fi
+    fi
+  fi
+
+  ui_input "Subdomain (or full domain)" "$c" || return 0
+  name="${UI_VALUE,,}"
+  host="$name"
+  [[ "$name" == *.* ]] || host="$name.$(get_env DOMAIN)"
+  args=("$name" "$c:$port")
+  [[ -z "$net" ]] || args+=(--network "$net")
+  printf '\n  https://%s → %s:%s%s\n\n' "$host" "$c" "$port" "${net:+  (Caddy joins $net)}" >&2
+  confirm_run "Add this site?" add-site "${args[@]}"
+}
+
+act_remove_site() {
+  local f ss=()
+  for f in caddy/sites/*.caddy; do
+    if [[ -e "$f" ]]; then ss+=("$(basename "$f" .caddy)"); fi
+  done
+  if ((${#ss[@]} == 0)); then cls; echo "No sites yet" >&2; ui_pause; return 0; fi
+  ui_pick "Remove which site?" "${ss[@]}" || return 0
+  confirm_run "Remove $UI_VALUE?" remove-site "$UI_VALUE"
+}
+
 todo() { cls; echo "Not available yet" >&2; ui_pause; }
 
 main() {
@@ -64,8 +122,8 @@ main() {
       "Restart" "Stop" "Update (sync)" "Change domain" "Backup" "Restore" "Quit")
     ui_pick "What do you want to do?" "${items[@]}" || break
     case "$UI_VALUE" in
-      "Add site") todo ;;
-      "Remove site") todo ;;
+      "Add site") act_add_site ;;
+      "Remove site") act_remove_site ;;
       Networks) todo ;;
       Status) run status ;;
       Logs) act_logs ;;
