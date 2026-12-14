@@ -18,6 +18,15 @@ services:
       - caddy_data:/data # certificates + private keys — re-issued automatically if lost; use scripts/backup.sh to move VMs
       - caddy_config:/config
     networks: [proxy]
+    # Least privilege: bind 80/443 and read the mounted config, nothing more. DAC_READ_SEARCH
+    # lets root read caddy/ files owned by your user even when they are mode 600 (e.g. caddy/local),
+    # without being able to write them. The image can't be modified at runtime (state lives in the
+    # volumes; /tmp is a tmpfs).
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE, DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
     logging: # json-file doesn't rotate by default → request logs would fill the disk
       driver: json-file
       options:

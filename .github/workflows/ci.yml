@@ -90,6 +90,13 @@ jobs:
               | openssl x509 -noout -fingerprint -sha256
           }
           check
+          # Hardened container: read-only root fs, only NET_BIND_SERVICE, no-new-privileges
+          h="$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}}' caddy)"
+          [[ "$h" == "true [ALL] ["* && "$h" == *NET_BIND_SERVICE* && "$h" == *DAC_READ_SEARCH* && "$h" == *"] [no-new-privileges:true]" && "$h" != *" "*" "*" "*" "*" "* ]] || { echo "not hardened: $h"; exit 1; }
+          # Without CAP_DAC_OVERRIDE, Caddy must still read a site written under a strict umask (mode 600)
+          (umask 077; csk add-site strict whoami:80)
+          curl -fsSk --resolve strict.localhost:443:127.0.0.1 https://strict.localhost | grep -q Hostname
+          csk remove-site strict
           # Menu: bare csk in a terminal opens it; without a terminal csk prints help, csk menu refuses
           menu() { printf '%s\n' "$@" >"$RUNNER_TEMP/keys"; (cd / && python3 "$GITHUB_WORKSPACE/tools/menu-test.py" "$RUNNER_TEMP/keys" -- csk) | tr -d '\r'; }
           grep -q '^Usage: csk' <<<"$(cd / && csk </dev/null)"

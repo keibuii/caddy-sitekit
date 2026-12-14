@@ -1,5 +1,7 @@
 {
 	email {$ACME_EMAIL}
+	# Never add Caddy's local CA to the container's trust store (read-only, and useless there)
+	skip_install_trust
 }
 
 # Snippets must be imported before sites.
