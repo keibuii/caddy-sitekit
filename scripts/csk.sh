@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # csk: run any caddy-sitekit script from anywhere. `csk <command> [args]` runs scripts/<command>.sh.
-# Usage: csk help                      # list commands
+# Usage: csk                           # interactive menu (in a terminal; otherwise = csk help)
+#        csk help                      # list commands
 #        csk add-site blog ghost:2368  # = ./scripts/add-site.sh blog ghost:2368
 #        ./scripts/csk.sh install      # put `csk` on PATH + tab-completion (init.sh does this)
 # Installs as a symlink: ${CSK_BIN_DIR:-~/.local/bin}/csk → this file. Bash completion goes to
@@ -33,6 +34,7 @@ commands() {
 usage() {
   local n desc
   echo "Usage: csk <command> [args]      (caddy-sitekit in $root)"
+  echo "       csk                       interactive menu (in a terminal)"
   echo
   echo "Commands:"
   while IFS= read -r n; do
@@ -115,6 +117,11 @@ STUB
   log "Open a new shell (or: source ~/.bashrc), then try: csk help"
 }
 
+# Bare csk in a terminal → the menu; without a terminal (scripts, ssh host cmd, CI) → help as before
+if [[ $# -eq 0 && -t 0 && -t 1 ]]; then
+  export CSK_VIA=1
+  exec "$dir/menu.sh"
+fi
 cmd="${1:-help}"
 [[ $# -gt 0 ]] && shift
 case "$cmd" in

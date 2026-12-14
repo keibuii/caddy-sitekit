@@ -90,6 +90,12 @@ jobs:
               | openssl x509 -noout -fingerprint -sha256
           }
           check
+          # Menu: bare csk in a terminal opens it; without a terminal csk prints help, csk menu refuses
+          menu() { printf '%s\n' "$@" >"$RUNNER_TEMP/keys"; (cd / && python3 "$GITHUB_WORKSPACE/tools/menu-test.py" "$RUNNER_TEMP/keys" -- csk) | tr -d '\r'; }
+          grep -q '^Usage: csk' <<<"$(cd / && csk </dev/null)"
+          if (cd / && csk menu </dev/null); then echo "csk menu ran without a terminal"; exit 1; fi
+          out="$(menu DOWN DOWN DOWN ENTER ENTER q)"   # Status, then back, then quit
+          grep -q 'Sites:' <<<"$out" || { echo "$out"; exit 1; }
           # add-site: one command adds a site that must be reachable right away (via csk, from another folder)
           (cd / && csk add-site foo whoami:80)
           curl -fsSk --resolve foo.localhost:443:127.0.0.1 https://foo.localhost | grep -q Hostname
