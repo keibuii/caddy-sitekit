@@ -119,6 +119,7 @@ ui_pick() {
 # Clearing the line (Ctrl+U) and pressing Enter backs out.
 ui_input() {
   local def="${2:-}"
+  UI_PENDING="" # a key typed during the previous widget can't be put back into readline
   IFS= read -r -e -i "$def" -p "$1 (empty = back): " UI_VALUE || return 1
   UI_VALUE="${UI_VALUE#"${UI_VALUE%%[![:space:]]*}"}" # trim leading space
   UI_VALUE="${UI_VALUE%"${UI_VALUE##*[![:space:]]}"}" # trim trailing space
@@ -128,7 +129,13 @@ ui_input() {
 # ui_confirm <question> → 0 only for y/Y (default No)
 ui_confirm() {
   local a=""
-  IFS= read -rsn1 -p "$1 [y/N] " a || a=""
+  if [[ -n "$UI_PENDING" ]]; then
+    a="$UI_PENDING" # typed right after the previous answer (see ui_swallow_enter)
+    UI_PENDING=""
+    printf '%s [y/N] ' "$1" >&2
+  else
+    IFS= read -rsn1 -p "$1 [y/N] " a || a=""
+  fi
   echo >&2
   [[ -z "$a" ]] || ui_swallow_enter
   [[ "$a" == [yY] ]]

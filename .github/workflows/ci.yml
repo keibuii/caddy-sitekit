@@ -107,12 +107,12 @@ jobs:
           pos() { local n="$1" i=0 x; shift; for x in "$@"; do i=$((i + 1)); [[ "$x" == "$n" ]] && echo "$i"; done; return 0; }
           # Add a site by picking the whoami container (port 80 from its image), named "menu"
           mapfile -t cs < <(docker ps --format '{{.Names}}' | grep -vx caddy | LC_ALL=C sort)
-          out="$(menu ENTER "$(pos whoami "${cs[@]}")" ENTER CTRL_U menu ENTER y "@go back" ENTER q)"
+          out="$(menu ENTER "@Which app" "$(pos whoami "${cs[@]}")" "@Port of" ENTER "@Subdomain" CTRL_U menu ENTER "@[y/N]" y "@go back" ENTER q)"
           test -f caddy/sites/menu.caddy || { echo "$out"; exit 1; }
           curl -fsSk --resolve menu.localhost:443:127.0.0.1 https://menu.localhost | grep -q Hostname
           # Remove it by picking it from the site list
           mapfile -t ss < <(for f in caddy/sites/*.caddy; do basename "$f" .caddy; done)
-          out="$(menu DOWN ENTER "$(pos menu "${ss[@]}")" y "@go back" ENTER q)"
+          out="$(menu DOWN ENTER "@Remove which" "$(pos menu "${ss[@]}")" "@[y/N]" y "@go back" ENTER q)"
           test ! -f caddy/sites/menu.caddy || { echo "$out"; exit 1; }
           # Esc in the add flow changes nothing
           before="$(ls caddy/sites)"; menu ENTER ESC q >/dev/null; [[ "$(ls caddy/sites)" == "$before" ]]
