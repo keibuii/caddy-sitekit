@@ -45,6 +45,9 @@ cmd_add() {
   local n="$1" nets
   valid_network "$n" || die "Invalid network name: $n"
   if [[ "$n" == proxy ]]; then log "Caddy always joins proxy"; return; fi
+  # Docker's built-in networks: compose can't attach Caddy to them (bridge has no DNS either)
+  [[ "$n" != bridge && "$n" != host && "$n" != none ]] \
+    || die "$n is a Docker built-in network — put the app on a network of its own (docker network create <name>)"
   mapfile -t nets < <(extra_networks)
 
   save_override
