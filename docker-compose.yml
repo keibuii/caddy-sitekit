@@ -3,9 +3,10 @@ name: caddy-sitekit
 
 services:
   caddy:
-    # Pinned version: CI tests exactly this one; Dependabot opens a PR for new versions.
-    # All scripts (validate, backup) read the image from this line — change it only here.
-    image: caddy:2.11.9
+    # Pinned version and digest (a tag can be moved, a digest can't): CI tests exactly this image;
+    # Dependabot opens a PR for new versions. All scripts (validate, backup) read the image from
+    # this line — change it only here.
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     container_name: caddy
     restart: unless-stopped
     ports:
