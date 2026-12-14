@@ -6,6 +6,9 @@
 #
 # Checksum: downloads from GitHub are always verified against the release's .sha256 (missing → stop).
 # For a local file, it is verified if <file>.sha256 sits next to it; otherwise warn and skip.
+# Provenance: when gh is installed and logged in (or GH_TOKEN is set), downloads must carry GitHub's
+# build attestation from this repo's release workflow for that tag (stop otherwise; for releases
+# older than this check: CSK_NO_PROVENANCE=1). For a local file it is only reported.
 #
 # Downloading from GitHub: public repos need no setup. Optional .sync.env file (chmod 600)
 # next to docker-compose.yml:
@@ -84,6 +87,22 @@ print(r.get("tag_name", ""), name, assets.get(name, ""), assets.get(name + ".sha
   log "Downloading $tag from $repo"
   curl -fsSL "${auth[@]}" -H 'Accept: application/octet-stream' -o "$2" "$asset"
   curl -fsSL "${auth[@]}" -H 'Accept: application/octet-stream' -o "$3" "$sum"
+
+  # The .sha256 sits next to the tarball, so whoever can replace one can replace both. GitHub's
+  # build attestation proves the tarball came from this repo's release workflow for this tag.
+  local prc=0
+  verify_provenance "$2" "$repo" "$tag" || prc=$?
+  case "$prc" in
+    0) log "Provenance OK: built by $repo's release workflow from $tag" ;;
+    2) log "Note: build provenance not checked — install gh and log in (or set GH_TOKEN) to check it" ;;
+    *)
+      if [[ "${CSK_NO_PROVENANCE:-}" == 1 ]]; then
+        log "Warning: $name has no valid build provenance — installing anyway (CSK_NO_PROVENANCE=1)"
+      else
+        die "$name has no valid build provenance: not built by $repo's release workflow from $tag (tampered release?). Releases made before provenance support: CSK_NO_PROVENANCE=1 $(cmd_name sync) $tag"
+      fi
+      ;;
+  esac
 }
 
 main() {
@@ -102,6 +121,16 @@ main() {
       verify_checksum "$tmp/pkg.tar.gz" "$target.sha256"
     else
       log "Warning: no $(basename "$target").sha256 next to the file — skipping checksum verification"
+    fi
+    # A local file may be your own build: provenance is reported, not required
+    local repo prc=0
+    repo="$(cat REPO 2>/dev/null || true)"
+    if [[ -n "$repo" ]]; then
+      verify_provenance "$tmp/pkg.tar.gz" "$repo" || prc=$?
+      case "$prc" in
+        0) log "Provenance OK: built by $repo's release workflow" ;;
+        1) log "Warning: no build provenance from $repo's release workflow (fine for your own build)" ;;
+      esac
     fi
   else
     download "$target" "$tmp/pkg.tar.gz" "$tmp/pkg.sha256"
