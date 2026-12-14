@@ -67,11 +67,14 @@ ui_key() {
 ui_pick() {
   local title="$1"
   shift
-  local items=("$@") n=$# cur=0 top=0 rows cols h i key drawn=0 hint
+  local items=("$@") n=$# cur=0 top=0 rows=24 cols=80 h i key drawn=0 hint num
   ((n > 0)) || return 1
-  rows=$(($(tput lines 2>/dev/null || echo 24) - 4))
+  # Terminal size from stdin (the terminal). Not tput: inside $(...) with stderr silenced it
+  # can't see the terminal and reports 24x80.
+  read -r rows cols < <(stty size 2>/dev/null || echo 24 80)
+  rows=$((rows - 4))
   ((rows >= 3)) || rows=3
-  cols=$(($(tput cols 2>/dev/null || echo 80) - 1))
+  cols=$((cols - 1))
   ((cols >= 20)) || cols=20
   h=$((n < rows ? n : rows))
   # Every line must fit on one row: the redraw moves up exactly h+1 rows
@@ -87,10 +90,12 @@ ui_pick() {
     ((${#title} + ${#hint} + 2 <= cols)) || hint="" # no room → title only
     printf '\r\e[K\e[1m%s\e[0m  \e[2m%s\e[0m\n' "$title" "$hint" >&2
     for ((i = top; i < top + h; i++)); do
+      # Only items 1-9 can be picked with a digit, so only they show a number
+      if ((i < 9)); then num="$((i + 1)))"; else num="  "; fi
       if ((i == cur)); then
-        printf '\r\e[K \e[7m❯ %2d) %s\e[0m\n' "$((i + 1))" "${items[i]}" >&2
+        printf '\r\e[K \e[7m❯ %3s %s\e[0m\n' "$num" "${items[i]}" >&2
       else
-        printf '\r\e[K   %2d) %s\n' "$((i + 1))" "${items[i]}" >&2
+        printf '\r\e[K   %3s %s\n' "$num" "${items[i]}" >&2
       fi
     done
     drawn=1

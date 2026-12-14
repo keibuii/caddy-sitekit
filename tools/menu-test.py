@@ -9,7 +9,8 @@ Join keys with + to send them in one write, like a fast typist: "y+ENTER".
 A line "@text" sends nothing: it waits until the output since the last key contains text
 (e.g. "@go back" before the Enter that leaves a result screen, so a slow command can't take it).
 Blank lines and lines starting with # are ignored. The transcript (with terminal escapes)
-goes to stdout; the exit status is the command's (124 on timeout). The pty is 24x80.
+goes to stdout; the exit status is the command's (124 on timeout). The pty is 24x80
+(rows: MENU_TEST_ROWS).
 """
 import fcntl, os, pty, select, struct, sys, termios, time
 
@@ -26,7 +27,7 @@ def main():
     pid, fd = pty.fork()
     if pid == 0:
         os.execvp(sys.argv[3], sys.argv[3:])
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", int(os.environ.get("MENU_TEST_ROWS", 24)), 80, 0, 0))
     out, start, last, mark = bytearray(), time.time(), time.time(), 0
     while True:
         if time.time() - start > TIMEOUT:

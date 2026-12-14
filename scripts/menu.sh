@@ -49,9 +49,12 @@ act_logs() {
   cls
   printf '\e[1mCaddy logs\e[0m \e[2m(Ctrl+C to go back)\e[0m\n\n' >&2
   # A handler (not "ignore") so the menu survives Ctrl+C while the child gets the default action
+  local rc=0
   trap ':' INT
-  "$ROOT/scripts/logs.sh" || true
+  "$ROOT/scripts/logs.sh" || rc=$?
   trap 'ui_restore; echo >&2; exit 130' INT
+  # 130 = Ctrl+C (the normal way out); anything else is an error worth reading
+  if ((rc != 0 && rc != 130)); then ui_pause; fi
 }
 
 # running_containers → names of running containers except caddy, sorted
@@ -80,6 +83,8 @@ act_add_site() {
   # Caddy must share a network with the app: offer to join one of the app's networks
   cnets="$(container_networks "$c")"
   caddy_nets="$(container_networks caddy)"
+  # No caddy container yet → the networks it will join when started
+  [[ -n "$caddy_nets" ]] || caddy_nets="proxy $(extra_networks | tr '\n' ' ')"
   for n in $cnets; do if [[ " $caddy_nets" == *" $n "* ]]; then shared=1; fi; done
   if [[ -n "$cnets" && -z "$shared" ]]; then
     # Docker's built-in networks can't be shared with Caddy (see network.sh): don't offer them
@@ -122,7 +127,7 @@ act_networks() {
   ui_pick "Networks" "List" "Add (Caddy joins it)" "Remove (Caddy leaves it)" || return 0
   case "$UI_CHOICE" in
     0) run network list ;;
-    1) ui_input "Network name" && run network add "$UI_VALUE" ;;
+    1) ui_input "Network name" && confirm_run "Caddy joins $UI_VALUE (created if missing)?" network add "$UI_VALUE" ;;
     2)
       mapfile -t nets < <("$ROOT/scripts/network.sh" names)
       if ((${#nets[@]} == 0)); then cls; echo "No extra networks — Caddy only joins proxy" >&2; ui_pause; return 0; fi

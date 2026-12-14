@@ -27,6 +27,9 @@ if [[ $# -eq 1 ]]; then
     wide) # a title wider than the terminal is cut, so the in-place redraw stays aligned
       ui_pick "$(printf 'x%.0s' {1..100})TAILMARK" "$(printf 'y%.0s' {1..100})ITEMMARK" short
       echo "picked=$UI_CHOICE" ;;
+    twelve) # digits only pick 1-9, so only those items show a number
+      mapfile -t items < <(seq -f 'item%g' 1 12)
+      ui_pick Twelve "${items[@]}" || true ;;
     long) # 40 items in a 24-row terminal: the list must scroll, not overflow
       mapfile -t items < <(seq -f 'item%g' 1 40)
       if ui_pick Long "${items[@]}"; then echo "picked=$UI_CHOICE:$UI_VALUE"; fi ;;
@@ -67,6 +70,13 @@ expect wide 'picked=1' DOWN DOWN DOWN ENTER
 out="$(printf 'ENTER\n' >"${TMPDIR:-/tmp}/k.$$"; python3 "$here/menu-test.py" "${TMPDIR:-/tmp}/k.$$" -- bash "$here/ui-selftest.sh" wide | tr -d '\r' || true)"
 rm -f "${TMPDIR:-/tmp}/k.$$"
 if [[ "$out" == *TAILMARK* || "$out" == *ITEMMARK* ]]; then echo "FAIL wide: not cut to the terminal width"; fail=1; else echo "ok   wide: cut to width"; fi
+out="$(printf 'ENTER\n' >"${TMPDIR:-/tmp}/k.$$"; python3 "$here/menu-test.py" "${TMPDIR:-/tmp}/k.$$" -- bash "$here/ui-selftest.sh" twelve | tr -d '\r' || true)"
+rm -f "${TMPDIR:-/tmp}/k.$$"
+if [[ "$out" == *" 9) item9"* && "$out" != *"10) item10"* && "$out" == *item10* ]]; then echo "ok   twelve: numbers only on 1-9"; else echo "FAIL twelve: numbers shown past 9"; fail=1; fi
+# A 40-row terminal shows 36 rows of the list: proves the real size is read, not the 24-row fallback
+out="$(printf 'ENTER\n' >"${TMPDIR:-/tmp}/k.$$"; MENU_TEST_ROWS=40 python3 "$here/menu-test.py" "${TMPDIR:-/tmp}/k.$$" -- bash "$here/ui-selftest.sh" long | tr -d '\r' || true)"
+rm -f "${TMPDIR:-/tmp}/k.$$"
+if [[ "$out" == *"item36"* && "$out" != *"item37"* ]]; then echo "ok   long: window follows the terminal height"; else echo "FAIL long: window ignores the terminal height"; fail=1; fi
 expect long 'picked=29:item30' UP UP UP UP UP UP UP UP UP UP UP ENTER
 # The 24-row window must not print all 40 items at once
 out="$(printf 'ENTER\n' >"${TMPDIR:-/tmp}/k.$$"; python3 "$here/menu-test.py" "${TMPDIR:-/tmp}/k.$$" -- bash "$here/ui-selftest.sh" long | tr -d '\r' || true)"
