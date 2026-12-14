@@ -73,6 +73,18 @@ elif [[ -z "$shared" ]]; then
   log "  Put the app on $net_hint — in its compose: networks: [$net_hint]   +   networks: { $net_hint: { external: true } }"
 fi
 
+# Ports the app publishes on all interfaces: Docker opens them in iptables itself, past firewalld,
+# so only the cloud firewall stands between them and the internet. Caddy doesn't need them.
+open_ports=""
+for b in $(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}}={{.HostPort}} {{end}}{{end}}' "$container" 2>/dev/null || true); do
+  case "${b%%=*}" in "" | 0.0.0.0 | ::) [[ " $open_ports " == *" ${b#*=} "* ]] || open_ports+=" ${b#*=}" ;; esac
+done
+if [[ -n "$open_ports" ]]; then
+  log "Warning: container '$container' publishes port(s)$open_ports on all interfaces. Docker opens them past"
+  log "  firewalld, so they are reachable from the internet unless your cloud firewall blocks them."
+  log "  Caddy doesn't need them: remove 'ports:' from the app's compose (or bind to 127.0.0.1:...)."
+fi
+
 mkdir -p caddy/sites
 cat >"$file" <<CADDY
 ${host} {

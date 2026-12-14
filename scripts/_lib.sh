@@ -99,6 +99,20 @@ ensure_network() {
   done < <(echo proxy; extra_networks)
 }
 
+# verify_provenance <file> <owner/repo> [tag] [workflow] → check GitHub's build attestation: the
+# file was built by <repo>'s release workflow on a GitHub-hosted runner (from refs/tags/<tag> when
+# a tag is given). Unlike the .sha256 next to it, this can't be forged by someone who can only
+# replace release files. Returns 0 = verified, 1 = not verified (tampered, no attestation, other
+# workflow or tag), 2 = can't check here (gh missing or not logged in: no GH_TOKEN either).
+verify_provenance() {
+  command -v gh >/dev/null 2>&1 || return 2
+  [[ -n "${GH_TOKEN:-}" ]] || gh auth status >/dev/null 2>&1 || return 2
+  local args=(attestation verify "$1" --repo "$2" --deny-self-hosted-runners
+    --signer-workflow "$2/${4:-.github/workflows/release.yml}")
+  [[ -z "${3:-}" ]] || args+=(--source-ref "refs/tags/$3")
+  gh "${args[@]}" >/dev/null 2>&1 || return 1
+}
+
 # caddy_image [root dir] → the Caddy image declared in docker-compose.yml
 caddy_image() {
   local img

@@ -20,6 +20,8 @@ Internet ──80/443──> caddy ──(network "proxy")──> blog:2368, api
 - **Safe updates** with `sync.sh`: checksum verification, validation before applying, backups, rollback by tag, zero-downtime reload.
 - **One-command domain switch** (`update-domain.sh`): validates first, restores automatically on failure.
 - **No Docker socket**: the internet-facing container cannot control Docker.
+- **Hardened container**: read-only root filesystem, only the capabilities it needs, `no-new-privileges`.
+- **Verified updates**: each release carries GitHub's build attestation; `sync` refuses a tarball that wasn't built by this repo's release workflow (when `gh` is available, see [Security](#security)).
 - Official Caddy image **pinned**, with Dependabot PRs for upgrades; container logs are size-capped.
 - Notes for **Rocky Linux / SELinux / Oracle Cloud arm64** included.
 
@@ -138,6 +140,26 @@ For a **private** repo you need a token: create a fine-grained PAT (this repo on
 `printf 'GH_TOKEN=github_pat_xxx\n' > .sync.env && chmod 600 .sync.env`.
 Or download on your machine with `gh release download <tag> -p 'caddy-sitekit-*'`, `scp` it over and run `csk sync <file.tar.gz>`.
 
+## Security
+
+What the kit does for you:
+- **The Caddy container** has no Docker socket, a read-only root filesystem, `no-new-privileges`, and only two capabilities: `NET_BIND_SERVICE` (ports 80/443) and `DAC_READ_SEARCH` (read, not write, the files you put in `caddy/`). The image is pinned by digest, the GitHub Actions by commit SHA (`tools/check-pins.sh` enforces both in CI).
+- **Updates are checked twice.** The `.sha256` catches a corrupt download. The **build attestation** proves the tarball was built by this repo's release workflow from that tag, so someone who can only replace release files (e.g. with a leaked token) can't get code onto your server. Checking it needs the GitHub CLI on the server, logged in or with `GH_TOKEN` in `.sync.env`:
+  ```bash
+  sudo dnf -y install 'dnf-command(config-manager)'
+  sudo dnf config-manager --add-repo https://cli.github.com/packages/rpm/gh-cli.repo
+  sudo dnf -y install gh && gh auth login
+  ```
+  Without `gh`, `sync` says the check was skipped. Releases made before attestations: `CSK_NO_PROVENANCE=1 csk sync <tag>`. Check a file by hand: `gh attestation verify caddy-sitekit-<tag>.tar.gz --repo <owner>/caddy-sitekit`.
+- **`add-site` warns when an app publishes ports.** Docker opens published ports past `firewalld`, so only the cloud firewall would protect them. Apps shouldn't publish ports at all: Caddy reaches them over the network.
+- **`sync` refuses a `.sync.env` others can read** (it may hold a token), and keeps `.backup/` private.
+
+What you should do:
+- On GitHub (for the repo you release from): turn on **two-factor authentication**, and **Settings → General → Releases → Immutable releases**, so a published release's files and tag can't be changed.
+- **Isolate apps that hold data**: by default every app on `proxy` can reach the others. Give such apps their own network (`csk add-site ... --network <app>`, see [Separate networks per app](#separate-networks-per-app)) and keep their database on an internal network.
+- **Keep secrets out of URLs**: Caddy's access log (`csk logs`) records each request's path and query string. It already hides `Authorization` and `Cookie` headers.
+- `caddy/local/` (e.g. basic-auth hashes) can be `chmod 700`: Caddy still reads it.
+
 ## Your own build
 
 Want to customize the shared config (`caddy/Caddyfile`, `caddy/snippets/`, the image)? Fork the repo and tag your own releases (`git tag v1.0.0 && git push origin v1.0.0`). The package records the repo it was built from (the `REPO` file), so `sync.sh` on your server follows your fork.
@@ -145,7 +167,7 @@ Want to customize the shared config (`caddy/Caddyfile`, `caddy/snippets/`, the i
 ## CI/CD
 
 - Push/PR to `main` → **CI**: `bash -n`, ShellCheck, Caddyfile + compose validation, packaging, then a smoke test of the real package: `init` → `csk` from another folder + tab-completion → HTTPS → menu (driven through a pseudo-terminal: status, add and remove a site) → `add-site` → `remove-site` → `add-site --network` → `sync` → restart → backup → wipe volumes → restore → same certificate check → stop.
-- Push a `v*` tag (semver, commit must be on `main`) → **Release**: runs CI, then creates a GitHub Release with `caddy-sitekit-<tag>.tar.gz` + `.sha256`.
+- Push a `v*` tag (semver, commit must be on `main`) → **Release**: runs CI, attests the tarball's build provenance, then creates a GitHub Release with `caddy-sitekit-<tag>.tar.gz` + `.sha256`.
 - **Dependabot** opens weekly PRs for new Caddy and GitHub Action versions.
 - Deploying to the server is manual (`csk sync`).
 
