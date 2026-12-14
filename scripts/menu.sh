@@ -23,7 +23,9 @@ header() {
     "$(cat VERSION 2>/dev/null || echo dev)" "$(get_env DOMAIN)" "$state" >&2
 }
 
-# run <script> [args...] → run scripts/<script>.sh, keep its output on screen, wait for a key
+# run <script> [args...] → run scripts/<script>.sh, keep its output on screen, wait for a key.
+# Always returns 0 (the menu goes on); the script's exit code is left in RUN_RC.
+RUN_RC=0
 run() {
   local s="$1" rc=0
   shift
@@ -31,6 +33,7 @@ run() {
   printf '\e[1m$ %s\e[0m\n\n' "$(cmd_name "$s")${*:+ $*}" >&2
   "$ROOT/scripts/$s.sh" "$@" || rc=$?
   ((rc == 0)) || printf '\n\e[31m%s failed (exit %d)\e[0m\n' "$(cmd_name "$s")" "$rc" >&2
+  RUN_RC=$rc
   ui_pause
 }
 
@@ -79,7 +82,12 @@ act_add_site() {
   caddy_nets="$(container_networks caddy)"
   for n in $cnets; do if [[ " $caddy_nets" == *" $n "* ]]; then shared=1; fi; done
   if [[ -n "$cnets" && -z "$shared" ]]; then
-    read -ra nets <<<"$cnets"
+    # Docker's built-in networks can't be shared with Caddy (see network.sh): don't offer them
+    for n in $cnets; do
+      if [[ "$n" != bridge && "$n" != host && "$n" != none ]]; then nets+=("$n"); fi
+    done
+  fi
+  if ((${#nets[@]} > 0)); then
     ui_pick "Caddy can't reach $c. Join one of its networks?" "${nets[@]}" "Skip" || return 0
     if ((UI_CHOICE < ${#nets[@]})); then
       net="$UI_VALUE"
@@ -132,7 +140,10 @@ act_sync() {
     ui_input "Tag (e.g. v1.2.0) or path to a .tar.gz" || return 0
     args=("$UI_VALUE")
   fi
+  RUN_RC=1
   confirm_run "Update caddy-sitekit to ${args[0]:-the latest release}?" sync "${args[@]}"
+  # sync replaced this script (and _ui.sh) on disk: continue in the new version
+  if ((RUN_RC == 0)); then exec "$ROOT/scripts/menu.sh"; fi
 }
 
 act_domain() {
@@ -182,4 +193,5 @@ main() {
   cls
 }
 
-main
+# Call main on the same line as exit: sync can overwrite this file while it runs
+main "$@"; exit

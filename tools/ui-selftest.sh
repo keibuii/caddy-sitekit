@@ -17,6 +17,16 @@ if [[ $# -eq 1 ]]; then
       if ui_input Name def; then echo "input=$UI_VALUE"; else echo "input-cancelled"; fi ;;
     confirm)
       if ui_confirm "Sure?"; then echo confirm=yes; else echo confirm=no; fi ;;
+    typeahead) # a key typed after y must not dismiss the result screen
+      ui_confirm "Sure?" || true
+      ui_pause
+      IFS= read -rsn1 k; echo "next=$k" ;;
+    pickpick) # Enter typed after a digit pick must not pick in the next list
+      ui_pick A apple banana cherry || true
+      if ui_pick B apple banana cherry; then echo "second=$UI_CHOICE:$UI_VALUE"; fi ;;
+    wide) # a title wider than the terminal is cut, so the in-place redraw stays aligned
+      ui_pick "$(printf 'x%.0s' {1..100})TAILMARK" "$(printf 'y%.0s' {1..100})ITEMMARK" short
+      echo "picked=$UI_CHOICE" ;;
     long) # 40 items in a 24-row terminal: the list must scroll, not overflow
       mapfile -t items < <(seq -f 'item%g' 1 40)
       if ui_pick Long "${items[@]}"; then echo "picked=$UI_CHOICE:$UI_VALUE"; fi ;;
@@ -51,6 +61,12 @@ expect input 'input=def' ENTER                      # Enter keeps the default
 expect input 'input-cancelled' CTRL_U ENTER         # empty → cancelled
 expect confirm 'confirm=yes' y
 expect confirm 'confirm=no' ENTER                   # default No
+expect typeahead 'next=z' y+ENTER x z
+expect pickpick 'second=1:banana' 3+ENTER 2
+expect wide 'picked=1' DOWN DOWN DOWN ENTER
+out="$(printf 'ENTER\n' >"${TMPDIR:-/tmp}/k.$$"; python3 "$here/menu-test.py" "${TMPDIR:-/tmp}/k.$$" -- bash "$here/ui-selftest.sh" wide | tr -d '\r' || true)"
+rm -f "${TMPDIR:-/tmp}/k.$$"
+if [[ "$out" == *TAILMARK* || "$out" == *ITEMMARK* ]]; then echo "FAIL wide: not cut to the terminal width"; fail=1; else echo "ok   wide: cut to width"; fi
 expect long 'picked=29:item30' UP UP UP UP UP UP UP UP UP UP UP ENTER
 # The 24-row window must not print all 40 items at once
 out="$(printf 'ENTER\n' >"${TMPDIR:-/tmp}/k.$$"; python3 "$here/menu-test.py" "${TMPDIR:-/tmp}/k.$$" -- bash "$here/ui-selftest.sh" long | tr -d '\r' || true)"

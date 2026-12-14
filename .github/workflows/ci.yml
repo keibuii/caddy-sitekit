@@ -94,18 +94,18 @@ jobs:
           menu() { printf '%s\n' "$@" >"$RUNNER_TEMP/keys"; (cd / && python3 "$GITHUB_WORKSPACE/tools/menu-test.py" "$RUNNER_TEMP/keys" -- csk) | tr -d '\r'; }
           grep -q '^Usage: csk' <<<"$(cd / && csk </dev/null)"
           if (cd / && csk menu </dev/null); then echo "csk menu ran without a terminal"; exit 1; fi
-          out="$(menu DOWN DOWN DOWN ENTER ENTER q)"   # Status, then back, then quit
+          out="$(menu DOWN DOWN DOWN ENTER "@go back" ENTER q)"   # Status, then back, then quit
           grep -q 'Sites:' <<<"$out" || { echo "$out"; exit 1; }
           # pos <name> <list...> → 1-based position (the digit that picks it in a menu list)
           pos() { local n="$1" i=0 x; shift; for x in "$@"; do i=$((i + 1)); [[ "$x" == "$n" ]] && echo "$i"; done; return 0; }
           # Add a site by picking the whoami container (port 80 from its image), named "menu"
           mapfile -t cs < <(docker ps --format '{{.Names}}' | grep -vx caddy | LC_ALL=C sort)
-          out="$(menu ENTER "$(pos whoami "${cs[@]}")" ENTER CTRL_U menu ENTER y ENTER q)"
+          out="$(menu ENTER "$(pos whoami "${cs[@]}")" ENTER CTRL_U menu ENTER y "@go back" ENTER q)"
           test -f caddy/sites/menu.caddy || { echo "$out"; exit 1; }
           curl -fsSk --resolve menu.localhost:443:127.0.0.1 https://menu.localhost | grep -q Hostname
           # Remove it by picking it from the site list
           mapfile -t ss < <(for f in caddy/sites/*.caddy; do basename "$f" .caddy; done)
-          out="$(menu DOWN ENTER "$(pos menu "${ss[@]}")" y ENTER q)"
+          out="$(menu DOWN ENTER "$(pos menu "${ss[@]}")" y "@go back" ENTER q)"
           test ! -f caddy/sites/menu.caddy || { echo "$out"; exit 1; }
           # Esc in the add flow changes nothing
           before="$(ls caddy/sites)"; menu ENTER ESC q >/dev/null; [[ "$(ls caddy/sites)" == "$before" ]]

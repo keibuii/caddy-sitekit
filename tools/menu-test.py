@@ -5,6 +5,9 @@ Usage: tools/menu-test.py <keys-file> -- <command> [args...]
 
 Each line of <keys-file> is one key, sent once the command's output has been quiet
 for 0.3 s: UP DOWN ENTER ESC CTRL_U CTRL_C, or literal text (e.g. "y", "menu").
+Join keys with + to send them in one write, like a fast typist: "y+ENTER".
+A line "@text" sends nothing: it waits until the output since the last key contains text
+(e.g. "@go back" before the Enter that leaves a result screen, so a slow command can't take it).
 Blank lines and lines starting with # are ignored. The transcript (with terminal escapes)
 goes to stdout; the exit status is the command's (124 on timeout). The pty is 24x80.
 """
@@ -24,7 +27,7 @@ def main():
     if pid == 0:
         os.execvp(sys.argv[3], sys.argv[3:])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
-    out, start, last = bytearray(), time.time(), time.time()
+    out, start, last, mark = bytearray(), time.time(), time.time(), 0
     while True:
         if time.time() - start > TIMEOUT:
             os.kill(pid, 9)
@@ -40,9 +43,14 @@ def main():
                 break
             out += data
             last = time.time()
+        elif keys and keys[0].startswith("@"):
+            if keys[0][1:].encode() in out[mark:]:
+                keys.pop(0)
+                last = time.time()
         elif keys and time.time() - last > QUIET:
             k = keys.pop(0)
-            os.write(fd, KEYS.get(k, k.encode()))
+            mark = len(out)
+            os.write(fd, b"".join(KEYS.get(p, p.encode()) for p in k.split("+")))
             last = time.time()
     _, status = os.waitpid(pid, 0)
     sys.stdout.buffer.write(bytes(out))
