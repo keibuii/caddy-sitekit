@@ -46,11 +46,12 @@ confirm_run() {
 }
 
 act_logs() {
-  cls
-  printf '\e[1mCaddy logs\e[0m \e[2m(Ctrl+C to go back)\e[0m\n\n' >&2
-  # A handler (not "ignore") so the menu survives Ctrl+C while the child gets the default action
+  # A handler (not "ignore") so the menu survives Ctrl+C while the child gets the default action.
+  # Set before the "Ctrl+C to go back" line appears, so no Ctrl+C can arrive in between.
   local rc=0
   trap ':' INT
+  cls
+  printf '\e[1mCaddy logs\e[0m \e[2m(Ctrl+C to go back)\e[0m\n\n' >&2
   "$ROOT/scripts/logs.sh" || rc=$?
   trap 'ui_restore; echo >&2; exit 130' INT
   # 130 = Ctrl+C (the normal way out); anything else is an error worth reading
