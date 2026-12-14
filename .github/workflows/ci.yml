@@ -44,7 +44,7 @@ jobs:
       - name: Package must not contain setup-oracle.sh
         run: "! tar -tzf dist/caddy-sitekit-*.tar.gz | grep -q setup-oracle"
 
-      # Smoke-test the real package: init -> csk -> HTTPS -> add/remove site -> sync -> backup -> wipe volumes -> restore -> stop
+      # Smoke-test the real package: init -> csk -> HTTPS -> add/remove site -> extra network -> sync -> backup -> wipe volumes -> restore -> stop
       - name: Smoke test
         run: |
           set -euo pipefail
@@ -95,12 +95,26 @@ jobs:
           if curl -fsSk --resolve foo.localhost:443:127.0.0.1 https://foo.localhost | grep -q Hostname; then
             echo "foo.localhost is still reachable after remove-site"; exit 1
           fi
+          # Extra network: an app only on its own network, reachable once add-site --network joins Caddy to it
+          docker network create app-net
+          docker run -d --name iso --network app-net traefik/whoami
+          (cd / && csk add-site iso iso:80 --network app-net)
+          curl -fsSk --resolve iso.localhost:443:127.0.0.1 https://iso.localhost | grep -q Hostname
+          grep -q 'app-net: { external: true }' docker-compose.override.yml
+          if csk network remove app-net; then echo "network remove ignored the iso site"; exit 1; fi
           ./scripts/status.sh
           # sync via csk with a path relative to the caller's folder (csk must not change it)
           (cd "$(dirname "$tarball")" && csk sync "./$(basename "$tarball")")
           check
           test -f caddy/local/test.caddy
           curl -fsSkI --resolve bar.localhost:443:127.0.0.1 https://bar.localhost | grep -qi '^x-local-test: yes'
+          # The extra network survives sync and a container recreate
+          ./scripts/restart.sh
+          check
+          curl -fsSk --resolve iso.localhost:443:127.0.0.1 https://iso.localhost | grep -q Hostname
+          csk remove-site iso
+          csk network remove app-net
+          test ! -f docker-compose.override.yml
 
           # Back up, wipe the volumes (simulates a new VM) -> restore -> must serve the same cert
           before="$(fingerprint)"

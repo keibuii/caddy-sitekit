@@ -8,5 +8,7 @@ cert-backups/
 # Sites and local config exist only on the server; never commit them
 caddy/sites/
 caddy/local/
+# Extra networks Caddy joins: written by scripts/network.sh, server-only
+docker-compose.override.yml
 # Private local scripts (e.g. setup-oracle.sh); never commit them
 local/

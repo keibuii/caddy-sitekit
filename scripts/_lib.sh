@@ -48,11 +48,55 @@ need_running() {
     || die "Caddy is not running — run $(cmd_name start) first"
 }
 
+# Extra networks: Caddy always joins "proxy" (docker-compose.yml). Networks added with
+# network.sh are listed in docker-compose.override.yml, which docker compose merges in by
+# itself. That file is server-only, written only by network.sh (it refuses a hand-written
+# one), never packaged, and kept by sync.sh.
+OVERRIDE=docker-compose.override.yml
+OVERRIDE_MARK='# Managed by csk network'
+
+# valid_network <name> → exit 0 if usable as a Docker network name
+valid_network() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ && ${#1} -le 64 ]]; }
+
+# extra_networks → the extra networks Caddy joins, one per line
+extra_networks() {
+  [[ -f "$OVERRIDE" ]] || return 0
+  sed -n 's/^  \([A-Za-z0-9][A-Za-z0-9_.-]*\): { external: true }$/\1/p' "$OVERRIDE"
+}
+
+# write_override [network...] → rewrite docker-compose.override.yml (deleted when empty)
+write_override() {
+  if [[ -f "$OVERRIDE" && "$(head -n1 "$OVERRIDE")" != "$OVERRIDE_MARK"* ]]; then
+    die "$OVERRIDE was not written by $(cmd_name network) — merge your changes into it by hand or move it away"
+  fi
+  if [[ $# -eq 0 ]]; then rm -f "$OVERRIDE"; return; fi
+  local n
+  {
+    echo "$OVERRIDE_MARK (scripts/network.sh): don't edit by hand. Server-only, kept by sync."
+    echo '# Extra Docker networks Caddy joins, on top of "proxy" from docker-compose.yml.'
+    echo 'services:'
+    echo '  caddy:'
+    echo '    networks:'
+    for n in "$@"; do echo "      $n: {}"; done
+    echo 'networks:'
+    for n in "$@"; do echo "  $n: { external: true }"; done
+  } >"$OVERRIDE"
+}
+
+# container_networks <container> → its networks, space-separated with a trailing space (empty if missing)
+container_networks() {
+  docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$1" 2>/dev/null || true
+}
+
+# ensure_network → create "proxy" and every extra network that is missing (compose needs them)
 ensure_network() {
-  docker network inspect proxy >/dev/null 2>&1 || {
-    log "Creating network proxy"
-    docker network create proxy >/dev/null
-  }
+  local n
+  while IFS= read -r n; do
+    docker network inspect "$n" >/dev/null 2>&1 || {
+      log "Creating network $n"
+      docker network create "$n" >/dev/null
+    }
+  done < <(echo proxy; extra_networks)
 }
 
 # caddy_image [root dir] → the Caddy image declared in docker-compose.yml

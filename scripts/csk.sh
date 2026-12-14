@@ -56,6 +56,12 @@ _csk() {
     COMPREPLY=($(compgen -W "$(csk commands 2>/dev/null) help install completion" -- "$cur"))
   elif ((COMP_CWORD == 2)) && [[ "${COMP_WORDS[1]}" == remove-site ]]; then
     COMPREPLY=($(compgen -W "$(csk sites 2>/dev/null)" -- "$cur"))
+  elif ((COMP_CWORD == 2)) && [[ "${COMP_WORDS[1]}" == network ]]; then
+    COMPREPLY=($(compgen -W "list add remove" -- "$cur"))
+  elif ((COMP_CWORD == 3)) && [[ "${COMP_WORDS[1]}" == network && "${COMP_WORDS[2]}" == remove ]]; then
+    COMPREPLY=($(compgen -W "$(csk network names 2>/dev/null)" -- "$cur"))
+  elif [[ "${COMP_WORDS[1]}" == add-site && "${COMP_WORDS[COMP_CWORD-1]}" == --network ]]; then
+    COMPREPLY=($(compgen -W "$(docker network ls --format '{{.Name}}' 2>/dev/null)" -- "$cur"))
   fi
   # Anything else (file arguments for sync/restore, ...) → default filename completion.
   # Names have no spaces, so plain word splitting is fine (and works on bash 3.2, no mapfile).

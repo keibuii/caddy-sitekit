@@ -33,7 +33,7 @@ echo "$version" >"$stage/VERSION"
 (cd "$stage" && find . -type f ! -name .MANIFEST | sed 's|^\./||' | LC_ALL=C sort) >"$stage/.MANIFEST"
 
 # Store files as root:root so extracting as root doesn't leave a stray uid (GNU tar vs bsdtar flags)
-if tar --version 2>/dev/null | grep -q GNU; then owner=(--owner=0 --group=0 --numeric-owner); else owner=(--uid 0 --gid 0); fi
+if grep -q GNU <<<"$(tar --version 2>/dev/null)"; then owner=(--owner=0 --group=0 --numeric-owner); else owner=(--uid 0 --gid 0); fi
 COPYFILE_DISABLE=1 tar "${owner[@]}" -C dist -czf "dist/$tarball" "$name"
 if command -v sha256sum >/dev/null; then
   (cd dist && sha256sum "$tarball" >"$tarball.sha256")

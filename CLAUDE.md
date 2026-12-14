@@ -9,6 +9,7 @@ A Caddy reverse proxy for a single Oracle Cloud VM, run with Docker Compose. It 
 ## Architecture
 
 - **Shared external Docker network `proxy`.** Caddy (`docker-compose.yml`) and every app container join it. Caddy reaches an app by its `container_name:port`. Apps must not publish `ports`, because only Caddy exposes 80/443/443-udp. The network is created outside compose (`docker network create proxy`, also done by `scripts/start.sh`), so `docker compose up` fails if it doesn't exist.
+- **Extra networks (optional).** `scripts/network.sh` (`csk network list|add|remove`, and `add-site --network <name>`) makes Caddy join more external networks, e.g. one per app for isolation. The list lives in a server-only, gitignored `docker-compose.override.yml` that compose merges automatically (so every script must call `docker compose` **without** `-f`). Only `_lib.sh:write_override` writes it (first line is a marker; it refuses a hand-written file). Joining/leaving uses `docker network connect/disconnect` (no restart); `ensure_network` creates every listed network before `compose up`. `sync.sh` keeps the file (not in `.MANIFEST`) and backs it up.
 - **Caddyfile composition.** `caddy/Caddyfile` holds the global options, then `import snippets/*.caddy`, then `import sites/*.caddy`. Snippets must be imported before sites. Each subdomain is one file in `caddy/sites/<name>.caddy` (gitignored and server-only; the `whoami` demo lives in `examples/whoami/`), in the form `<name>.{$DOMAIN} { import common; reverse_proxy <container>:<port> }`.
 - **Env substitution.** `{$DOMAIN}` and `{$ACME_EMAIL}` come from `.env` (via `env_file`) and are substituted when the Caddyfile is parsed. Changing `.env` needs `docker compose up -d` (container recreate), not just a reload.
 - **Snippets and local config.** `(common)` (compression, security headers, stdout logs) ships in `caddy/snippets/`. Server-only config such as basic-auth credentials goes in `caddy/local/*.caddy`, imported after snippets and before sites. Like `caddy/sites/`, it is gitignored, never packaged and kept by `sync.sh`, which carries every server-only file under `caddy/` into validation.
@@ -27,7 +28,8 @@ A Caddy reverse proxy for a single Oracle Cloud VM, run with Docker Compose. It 
 ```bash
 ./scripts/init.sh [domain] [email]              # first-time: create .env (prompts if no args), validate, start, install csk
 csk <command> [args]                            # any script below from any folder (csk help; ./scripts/csk.sh install)
-./scripts/add-site.sh <sub|domain> <port|container:port>  # create + validate + reload + probe (rolls back on error)
+./scripts/add-site.sh <sub|domain> <port|container:port> [--network <name>]  # create + validate + reload + probe (rolls back on error)
+./scripts/network.sh list | add <name> | remove <name> [--force]   # extra networks Caddy joins (docker-compose.override.yml)
 ./scripts/remove-site.sh <sub|domain>           # delete + reload (restores the file if reload fails)
 ./scripts/start.sh | stop.sh | restart.sh | reload.sh | status.sh | logs.sh   # logs.sh follows (-f): don't run it unattended
 ./scripts/update-domain.sh <domain> [email]     # validate, recreate, revert on failure
