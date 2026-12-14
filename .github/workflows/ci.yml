@@ -92,6 +92,11 @@ jobs:
               | openssl x509 -noout -fingerprint -sha256
           }
           check
+          # An app publishing a port on all interfaces bypasses the VM firewall: add-site must warn
+          docker run -d --name pub --network proxy -p 18081:80 traefik/whoami
+          csk add-site pub pub:80 2>&1 | tee "$RUNNER_TEMP/pub.log"
+          grep -q 'publishes.*18081' "$RUNNER_TEMP/pub.log"
+          csk remove-site pub && docker rm -f pub
           # Hardened container: read-only root fs, only NET_BIND_SERVICE, no-new-privileges
           h="$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}}' caddy)"
           [[ "$h" == "true [ALL] ["* && "$h" == *NET_BIND_SERVICE* && "$h" == *DAC_READ_SEARCH* && "$h" == *"] [no-new-privileges:true]" && "$h" != *" "*" "*" "*" "*" "* ]] || { echo "not hardened: $h"; exit 1; }
