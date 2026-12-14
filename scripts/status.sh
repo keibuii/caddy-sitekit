@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Show the version, container status and list of sites
+# Show the version, container status, networks and list of sites
 # shellcheck source=scripts/_lib.sh
 source "$(dirname "$0")/_lib.sh"
 need_env
@@ -9,6 +9,9 @@ echo "Version: $(cat VERSION 2>/dev/null || echo 'dev (running from the repo)')"
 echo "Domain:  $domain"
 echo
 docker compose ps
+echo
+echo "Networks:"
+"$ROOT/scripts/network.sh" list | sed 's/^/  /'
 echo
 echo "Sites:"
 for f in caddy/sites/*.caddy; do

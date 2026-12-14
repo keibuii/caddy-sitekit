@@ -13,6 +13,7 @@ Internet ──80/443──> caddy ──(network "proxy")──> blog:2368, api
 
 - **Automatic HTTPS** per subdomain (Let's Encrypt, falls back to ZeroSSL when needed), HTTP/3.
 - **`csk` command, from any folder, with tab-completion**: `csk add-site blog ghost:2368` creates the site, validates, reloads with zero downtime and probes it; rolls back on error.
+- **Isolate apps on their own networks** (optional): `csk add-site api api:8080 --network app-a` joins Caddy to `app-a` without a restart, so apps can't reach each other.
 - **Sites live only on the server**: they are created with `add-site.sh` and never committed or packaged.
 - **Versioned releases**: a `v*` tag produces a GitHub Release with a tarball + `.sha256`.
 - **Safe updates** with `sync.sh`: checksum verification, validation before applying, backups, rollback by tag, zero-downtime reload.
@@ -74,9 +75,10 @@ csk add-site blog ghost:2368     # → https://blog.example.com
 | Command | What it does |
 |---|---|
 | `./scripts/init.sh [domain] [email]` | First-time setup: create `.env` (prompts if no arguments), validate, start, install `csk`. Refuses to overwrite an existing `.env` |
-| `csk add-site <sub\|domain> <port\|container:port>` | Add a site: create, validate, reload, probe (removes the file on error) |
+| `csk add-site <sub\|domain> <port\|container:port> [--network <name>]` | Add a site: create, validate, reload, probe (removes the file on error). `--network`: Caddy also joins that network |
 | `csk remove-site <sub\|domain>` | Remove a site and reload (restores the file on error) |
-| `csk status` | Version, container status, list of sites |
+| `csk network list` / `add <name>` / `remove <name>` | Extra networks Caddy joins (see [Separate networks per app](#separate-networks-per-app)) |
+| `csk status` | Version, container status, networks, list of sites |
 | `csk logs [n]` | Follow Caddy logs, starting from the last `n` lines (default 100); Ctrl+C to quit |
 | `csk start` / `csk stop` | Start (creates the `proxy` network if missing) / stop (keeps certificates) |
 | `csk restart` | Recreate the container, re-read `.env` (a few seconds of downtime) |
@@ -93,7 +95,30 @@ csk add-site blog 2368               # port only → container named like the su
 csk add-site api.other.com api:8080  # contains a dot → full domain, DOMAIN is not appended
 csk add-site example.com web:80      # the bare (apex) domain itself
 ```
-It warns when the container doesn't exist or isn't on the `proxy` network (the most common cause of 502s).
+It warns when the container doesn't exist or shares no network with Caddy (the most common cause of 502s).
+
+### Separate networks per app
+
+By default every app joins `proxy`, so apps can also reach each other. To isolate them, give each app its own external network; Caddy joins all of them, the apps see only themselves:
+
+```yaml
+# the app's docker-compose.yml (no ports)
+services:
+  web:
+    container_name: app-a-web
+    networks: [app-a, internal]
+  db:
+    networks: [internal]   # Caddy can't reach the database
+networks:
+  app-a: { external: true }
+  internal: {}
+```
+```bash
+csk add-site api app-a-web:3000 --network app-a   # creates app-a if missing, Caddy joins it (no restart)
+csk network list                                  # networks, whether Caddy joined them, containers on them
+csk network remove app-a                          # Caddy leaves app-a (refused while a site still uses it)
+```
+The list is stored in `docker-compose.override.yml`, which docker compose merges in by itself, so Caddy rejoins the networks whenever it is recreated. The file is server-only, written only by `csk network` (it refuses to change a hand-written one) and kept by `sync`. Use a dedicated network created with `docker network create` (or by `csk network add`), not an app's `<project>_default` network: that one is deleted with `docker compose down`, and Caddy would recreate it without compose's labels. Container names must be unique across all apps.
 
 ## Updating
 
@@ -101,7 +126,7 @@ It warns when the container doesn't exist or isn't on the `proxy` network (the m
 csk sync            # latest release
 csk sync v1.2.0     # a specific tag — also how you roll back
 ```
-`sync.sh` verifies the `.sha256` checksum, validates the new config **together with your server files** (if validation fails, nothing changes), backs up the current version to `.backup/` (keeps 5), preserves `.env`, `.sync.env` and **everything you created under `caddy/`** (sites, `caddy/local/`, your own snippets), and removes files the new version dropped. If a step fails after the new files are in place (e.g. `docker compose up`), roll back with `csk sync <previous tag>`.
+`sync.sh` verifies the `.sha256` checksum, validates the new config **together with your server files** (if validation fails, nothing changes), backs up the current version to `.backup/` (keeps 5), preserves `.env`, `.sync.env`, `docker-compose.override.yml` and **everything you created under `caddy/`** (sites, `caddy/local/`, your own snippets), and removes files the new version dropped. If a step fails after the new files are in place (e.g. `docker compose up`), roll back with `csk sync <previous tag>`.
 
 Installed before `csk` existed (v0.1.x)? Update once with `./scripts/sync.sh`, then run `./scripts/csk.sh install`.
 
@@ -115,7 +140,7 @@ Want to customize the shared config (`caddy/Caddyfile`, `caddy/snippets/`, the i
 
 ## CI/CD
 
-- Push/PR to `main` → **CI**: `bash -n`, ShellCheck, Caddyfile + compose validation, packaging, then a smoke test of the real package: `init` → `csk` from another folder + tab-completion → HTTPS → `add-site` → `remove-site` → `sync` → backup → wipe volumes → restore → same certificate check → stop.
+- Push/PR to `main` → **CI**: `bash -n`, ShellCheck, Caddyfile + compose validation, packaging, then a smoke test of the real package: `init` → `csk` from another folder + tab-completion → HTTPS → `add-site` → `remove-site` → `add-site --network` → `sync` → restart → backup → wipe volumes → restore → same certificate check → stop.
 - Push a `v*` tag (semver, commit must be on `main`) → **Release**: runs CI, then creates a GitHub Release with `caddy-sitekit-<tag>.tar.gz` + `.sha256`.
 - **Dependabot** opens weekly PRs for new Caddy and GitHub Action versions.
 - Deploying to the server is manual (`csk sync`).
