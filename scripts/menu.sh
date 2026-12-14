@@ -109,7 +109,48 @@ act_remove_site() {
   confirm_run "Remove $UI_VALUE?" remove-site "$UI_VALUE"
 }
 
-todo() { cls; echo "Not available yet" >&2; ui_pause; }
+act_networks() {
+  local nets=()
+  ui_pick "Networks" "List" "Add (Caddy joins it)" "Remove (Caddy leaves it)" || return 0
+  case "$UI_CHOICE" in
+    0) run network list ;;
+    1) ui_input "Network name" && run network add "$UI_VALUE" ;;
+    2)
+      mapfile -t nets < <("$ROOT/scripts/network.sh" names)
+      if ((${#nets[@]} == 0)); then cls; echo "No extra networks — Caddy only joins proxy" >&2; ui_pause; return 0; fi
+      ui_pick "Caddy leaves which network?" "${nets[@]}" || return 0
+      confirm_run "Caddy leaves $UI_VALUE?" network remove "$UI_VALUE"
+      ;;
+  esac
+  return 0
+}
+
+act_sync() {
+  local args=()
+  ui_pick "Update to" "Latest release" "A specific tag or file…" || return 0
+  if ((UI_CHOICE == 1)); then
+    ui_input "Tag (e.g. v1.2.0) or path to a .tar.gz" || return 0
+    args=("$UI_VALUE")
+  fi
+  confirm_run "Update caddy-sitekit to ${args[0]:-the latest release}?" sync "${args[@]}"
+}
+
+act_domain() {
+  local d e
+  ui_input "Domain" "$(get_env DOMAIN)" || return 0
+  d="${UI_VALUE,,}"
+  ui_input "Let's Encrypt email" "$(get_env ACME_EMAIL)" || return 0
+  e="$UI_VALUE"
+  confirm_run "Switch to $d ($e)? Caddy restarts." update-domain "$d" "$e"
+}
+
+act_restore() {
+  local fs=()
+  mapfile -t fs < <(ls -1t cert-backups/*.tar.gz 2>/dev/null || true)
+  if ((${#fs[@]} == 0)); then cls; echo "No backups in cert-backups/ — use Backup first" >&2; ui_pause; return 0; fi
+  ui_pick "Restore which backup? (newest first)" "${fs[@]}" || return 0
+  confirm_run "Restore $UI_VALUE? Caddy restarts." restore "$UI_VALUE"
+}
 
 main() {
   local items
@@ -124,17 +165,17 @@ main() {
     case "$UI_VALUE" in
       "Add site") act_add_site ;;
       "Remove site") act_remove_site ;;
-      Networks) todo ;;
+      Networks) act_networks ;;
       Status) run status ;;
       Logs) act_logs ;;
       Reload) run reload ;;
       Restart) confirm_run "Restart Caddy? Sites are down for a few seconds." restart ;;
       Start) run start ;;
       Stop) confirm_run "Stop Caddy? Every site goes offline." stop ;;
-      "Update (sync)") todo ;;
-      "Change domain") todo ;;
+      "Update (sync)") act_sync ;;
+      "Change domain") act_domain ;;
       Backup) run backup ;;
-      Restore) todo ;;
+      Restore) act_restore ;;
       Quit) break ;;
     esac
   done

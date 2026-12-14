@@ -12,6 +12,7 @@ Internet ──80/443──> caddy ──(network "proxy")──> blog:2368, api
 ## Features
 
 - **Automatic HTTPS** per subdomain (Let's Encrypt, falls back to ZeroSSL when needed), HTTP/3.
+- **Interactive menu**: just type `csk` and pick with the arrow keys; apps, ports, sites and networks are picked from lists, not typed.
 - **`csk` command, from any folder, with tab-completion**: `csk add-site blog ghost:2368` creates the site, validates, reloads with zero downtime and probes it; rolls back on error.
 - **Isolate apps on their own networks** (optional): `csk add-site api api:8080 --network app-a` joins Caddy to `app-a` without a restart, so apps can't reach each other.
 - **Sites live only on the server**: they are created with `add-site.sh` and never committed or packaged.
@@ -72,6 +73,8 @@ csk add-site blog ghost:2368     # → https://blog.example.com
 
 `csk <command> [args]` runs `scripts/<command>.sh` from any folder; `csk help` lists the commands and Tab completes them (and site names for `remove-site`). Calling the scripts directly still works: `csk add-site ...` is the same as `./scripts/add-site.sh ...` inside the package folder. From your machine: `ssh <server> '~/.local/bin/csk add-site blog ghost:2368'` (the full path works even where non-interactive ssh shells don't put `~/.local/bin` on PATH, e.g. Ubuntu).
 
+**Don't want to remember commands?** Type `csk` alone in a terminal: an arrow-key menu covers everything below. "Add site" lists the running containers, takes the port from the image, offers to join Caddy to the app's network when needed, and suggests the container name as the subdomain, so often you only press Enter. Keys: ↑/↓ (or j/k) and Enter, a digit picks an item, Esc/q goes back; in a text prompt, an empty line goes back. Without a terminal (scripts, `ssh host csk`), bare `csk` prints the help as before.
+
 | Command | What it does |
 |---|---|
 | `./scripts/init.sh [domain] [email]` | First-time setup: create `.env` (prompts if no arguments), validate, start, install `csk`. Refuses to overwrite an existing `.env` |
@@ -86,6 +89,7 @@ csk add-site blog ghost:2368     # → https://blog.example.com
 | `csk update-domain <domain> [email]` | Change the base domain / ACME email: validates first, restores on failure |
 | `csk sync [tag\|file.tar.gz]` | Update to the latest release / a specific tag / a local file |
 | `csk backup` / `csk restore <file>` | Back up / restore certificates (for VM migrations) |
+| `csk` / `csk menu` | Interactive menu (needs a terminal) |
 | `csk help` / `csk install` | List commands / (re)install `csk` and its tab-completion |
 
 `add-site`:
@@ -140,7 +144,7 @@ Want to customize the shared config (`caddy/Caddyfile`, `caddy/snippets/`, the i
 
 ## CI/CD
 
-- Push/PR to `main` → **CI**: `bash -n`, ShellCheck, Caddyfile + compose validation, packaging, then a smoke test of the real package: `init` → `csk` from another folder + tab-completion → HTTPS → `add-site` → `remove-site` → `add-site --network` → `sync` → restart → backup → wipe volumes → restore → same certificate check → stop.
+- Push/PR to `main` → **CI**: `bash -n`, ShellCheck, Caddyfile + compose validation, packaging, then a smoke test of the real package: `init` → `csk` from another folder + tab-completion → HTTPS → menu (driven through a pseudo-terminal: status, add and remove a site) → `add-site` → `remove-site` → `add-site --network` → `sync` → restart → backup → wipe volumes → restore → same certificate check → stop.
 - Push a `v*` tag (semver, commit must be on `main`) → **Release**: runs CI, then creates a GitHub Release with `caddy-sitekit-<tag>.tar.gz` + `.sha256`.
 - **Dependabot** opens weekly PRs for new Caddy and GitHub Action versions.
 - Deploying to the server is manual (`csk sync`).
